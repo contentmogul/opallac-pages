@@ -28,10 +28,36 @@ async function authHeaders() {
   return { Authorization: `Bearer ${token.token}` };
 }
 
-async function getClients() {
-  const res = await fetch(CLIENTS_URL, { cache: 'no-store' });
-  if (!res.ok) throw new Error(`Could not read clients.json (HTTP ${res.status}).`);
-  return res.json();
+// ── Tiny in-memory TTL cache ────────────────────────────────────────────
+// Every known-folder/known-sheet check used to re-read clients.json plus
+// EVERY client's registry Sheet, and isKnownSheet re-listed EVERY known
+// folder's Drive files, on EVERY single action call. A single campaign page
+// load fires many action calls back-to-back (folder, several sheet tabs,
+// assetFeedback), so that N+1 fan-out was most of the page's load time.
+// This cache is per-warm-instance and short-lived (doesn't fix a cold
+// start, isn't meant to) — it just stops the SAME page load from redoing
+// the SAME authorization lookups over and over within a few seconds.
+const CACHE = new Map();
+function cached(key, ttlMs, fn) {
+  const hit = CACHE.get(key);
+  const now = Date.now();
+  if (hit && hit.expiresAt > now) return hit.value;
+  const value = Promise.resolve()
+    .then(fn)
+    .catch((err) => {
+      CACHE.delete(key); // don't cache a failure
+      throw err;
+    });
+  CACHE.set(key, { value, expiresAt: now + ttlMs });
+  return value;
+}
+
+function getClients() {
+  return cached('clients', 30_000, async () => {
+    const res = await fetch(CLIENTS_URL, { cache: 'no-store' });
+    if (!res.ok) throw new Error(`Could not read clients.json (HTTP ${res.status}).`);
+    return res.json();
+  });
 }
 
 // Mirrors the /folders/<id> extraction the add-campaign-folder.yml workflow
@@ -50,29 +76,31 @@ async function isKnownRegistrySheet(sheetId) {
 // Reads a client's registry Sheet (Label, Drive Folder URL, Active columns,
 // matched by header name so column order doesn't matter) and returns the
 // active rows as {label, folderId}.
-async function readRegistryRows(sheetId, headers) {
-  const tab = await resolveFirstSheetName(sheetId, headers);
-  const res = await fetch(`${SHEETS_API}/${sheetId}/values/${encodeURIComponent(tab)}`, { headers });
-  if (!res.ok) throw new Error(`Registry sheet read failed for ${sheetId} (HTTP ${res.status}).`);
-  const body = await res.json();
-  const values = body.values || [];
-  if (values.length === 0) return [];
+function readRegistryRows(sheetId, headers) {
+  return cached(`registry:${sheetId}`, 20_000, async () => {
+    const tab = await resolveFirstSheetName(sheetId, headers);
+    const res = await fetch(`${SHEETS_API}/${sheetId}/values/${encodeURIComponent(tab)}`, { headers });
+    if (!res.ok) throw new Error(`Registry sheet read failed for ${sheetId} (HTTP ${res.status}).`);
+    const body = await res.json();
+    const values = body.values || [];
+    if (values.length === 0) return [];
 
-  const headerRow = values[0].map((h) => String(h).trim().toLowerCase());
-  const labelIdx = headerRow.indexOf('label');
-  const urlIdx = headerRow.indexOf('drive folder url');
-  const activeIdx = headerRow.indexOf('active');
+    const headerRow = values[0].map((h) => String(h).trim().toLowerCase());
+    const labelIdx = headerRow.indexOf('label');
+    const urlIdx = headerRow.indexOf('drive folder url');
+    const activeIdx = headerRow.indexOf('active');
 
-  const rows = [];
-  for (let r = 1; r < values.length; r++) {
-    const rowValues = values[r] || [];
-    const activeRaw = activeIdx >= 0 ? rowValues[activeIdx] : '';
-    if (String(activeRaw).trim().toUpperCase() !== 'TRUE') continue;
-    const folderId = urlIdx >= 0 ? extractFolderId(rowValues[urlIdx]) : null;
-    if (!folderId) continue;
-    rows.push({ label: (labelIdx >= 0 && rowValues[labelIdx]) || '', folderId });
-  }
-  return rows;
+    const rows = [];
+    for (let r = 1; r < values.length; r++) {
+      const rowValues = values[r] || [];
+      const activeRaw = activeIdx >= 0 ? rowValues[activeIdx] : '';
+      if (String(activeRaw).trim().toUpperCase() !== 'TRUE') continue;
+      const folderId = urlIdx >= 0 ? extractFolderId(rowValues[urlIdx]) : null;
+      if (!folderId) continue;
+      rows.push({ label: (labelIdx >= 0 && rowValues[labelIdx]) || '', folderId });
+    }
+    return rows;
+  });
 }
 
 // Every active row across every client's registry — the live replacement for
@@ -81,19 +109,23 @@ async function readRegistryRows(sheetId, headers) {
 // appear in the client-approval-facing registrySheetId list (e.g. a report
 // folder authorized for embedding but never shown as a plan awaiting sign-off).
 async function getKnownFolders(headers) {
-  const clients = await getClients();
-  const known = [];
-  for (const c of clients) {
-    const sheetIds = [c.registrySheetId, c.historicalRegistrySheetId].filter(Boolean);
-    for (const sheetId of sheetIds) {
-      try {
-        known.push(...(await readRegistryRows(sheetId, headers)));
-      } catch (err) {
-        // Skip a registry we can no longer read rather than failing the whole check.
-      }
+  return cached('knownFolders', 20_000, async () => {
+    const clients = await getClients();
+    const sheetIds = [];
+    for (const c of clients) {
+      if (c.registrySheetId) sheetIds.push(c.registrySheetId);
+      if (c.historicalRegistrySheetId) sheetIds.push(c.historicalRegistrySheetId);
     }
-  }
-  return known;
+    // Every client's registry read in parallel instead of one at a time —
+    // these are independent reads, there's no reason to serialize them.
+    const settled = await Promise.allSettled(sheetIds.map((id) => readRegistryRows(id, headers)));
+    const known = [];
+    for (const s of settled) {
+      if (s.status === 'fulfilled') known.push(...s.value);
+      // A registry that fails to read is skipped rather than failing the whole check.
+    }
+    return known;
+  });
 }
 
 async function isKnownFolder(folderId, headers) {
@@ -101,23 +133,30 @@ async function isKnownFolder(folderId, headers) {
   return known.some((c) => c.folderId === folderId);
 }
 
-async function listSheetFilesInFolder(folderId, headers) {
-  const q = encodeURIComponent(
-    `'${folderId}' in parents and trashed = false and mimeType = 'application/vnd.google-apps.spreadsheet'`
-  );
-  const url = `${DRIVE_API}/files?q=${q}&fields=files(id,name)&pageSize=1000`;
-  const res = await fetch(url, { headers });
-  if (!res.ok) throw new Error(`Drive list failed for folder ${folderId} (HTTP ${res.status}).`);
-  const body = await res.json();
-  return body.files || [];
+function listSheetFilesInFolder(folderId, headers) {
+  return cached(`folderSheets:${folderId}`, 15_000, async () => {
+    const q = encodeURIComponent(
+      `'${folderId}' in parents and trashed = false and mimeType = 'application/vnd.google-apps.spreadsheet'`
+    );
+    const url = `${DRIVE_API}/files?q=${q}&fields=files(id,name)&pageSize=1000`;
+    const res = await fetch(url, { headers });
+    if (!res.ok) throw new Error(`Drive list failed for folder ${folderId} (HTTP ${res.status}).`);
+    const body = await res.json();
+    return body.files || [];
+  });
 }
 
-// A sheet is "known" if it lives inside a known (registry-listed) folder —
-// mirrors the abandoned Apps Script draft's isKnownSheet(): there is no
-// separate per-sheet allowlist, listFolder() is the only way the client ever
-// learns a campaign sheetId in the first place. The registry sheet itself is
-// authorized separately via isKnownRegistrySheet().
-async function isKnownSheet(sheetId, headers) {
+// A sheet is "known" if it lives inside a known (registry-listed) folder.
+// When the caller already knows which folder the sheetId came from (the
+// frontend always does — it got the sheetId from that folder's own
+// `action=folder` listing), pass it as `folderId` for an O(1) targeted
+// check instead of scanning every known folder's file list to find it.
+async function isKnownSheet(sheetId, headers, folderId) {
+  if (folderId) {
+    if (!(await isKnownFolder(folderId, headers))) return false;
+    const files = await listSheetFilesInFolder(folderId, headers);
+    return files.some((f) => f.id === sheetId);
+  }
   const known = await getKnownFolders(headers);
   for (const c of known) {
     try {
@@ -193,33 +232,73 @@ function colToA1(idx) {
   return s;
 }
 
-async function resolveFirstSheetName(sheetId, headers) {
-  const res = await fetch(`${SHEETS_API}/${sheetId}?fields=sheets.properties.title`, { headers });
-  if (!res.ok) throw new Error(`Could not read spreadsheet metadata (HTTP ${res.status}).`);
-  const body = await res.json();
-  const first = body.sheets && body.sheets[0] && body.sheets[0].properties && body.sheets[0].properties.title;
-  if (!first) throw new Error('Spreadsheet has no tabs.');
-  return first;
+// ONE metadata fetch per sheetId (cached) instead of a separate call every
+// time something needs the tab list or a tab's frozen-row count. Feeds both
+// resolveFirstSheetName and the header-row detection readSheet/writeUpdate
+// now need for a tab like "Google" that freezes title/notes rows above its
+// real header row.
+function getSpreadsheetMeta(sheetId, headers) {
+  return cached(`meta:${sheetId}`, 20_000, async () => {
+    const res = await fetch(
+      `${SHEETS_API}/${sheetId}?fields=sheets.properties(title,gridProperties.frozenRowCount)`,
+      { headers }
+    );
+    if (!res.ok) throw new Error(`Could not read spreadsheet metadata (HTTP ${res.status}).`);
+    const body = await res.json();
+    return (body.sheets || []).map((s) => ({
+      title: s.properties.title,
+      frozenRowCount: (s.properties.gridProperties && s.properties.gridProperties.frozenRowCount) || 0,
+    }));
+  });
 }
 
-async function readSheet(sheetId, sheetName) {
+async function resolveFirstSheetName(sheetId, headers) {
+  const tabs = await getSpreadsheetMeta(sheetId, headers);
+  if (!tabs.length) throw new Error('Spreadsheet has no tabs.');
+  return tabs[0].title;
+}
+
+// The header row is normally row 1, but a tab that freezes extra rows above
+// its header (title/notes rows, e.g. the Google PMax tab) puts the real
+// header at the LAST frozen row instead. frozenRowCount is 0 on a plain
+// tab, so this falls back to row 1 there — byte-identical to the old
+// behaviour for every existing Meta-shaped tab.
+async function resolveTabAndHeaderRow(sheetId, sheetName, headers) {
+  const tabs = await getSpreadsheetMeta(sheetId, headers);
+  const tab = sheetName ? tabs.find((t) => t.title === sheetName) : tabs[0];
+  if (!tab) return null;
+  const headerRowNumber = tab.frozenRowCount > 0 ? tab.frozenRowCount : 1; // 1-based
+  return { tab: tab.title, headerRowNumber };
+}
+
+async function readSheet(sheetId, sheetName, folderId) {
   if (!sheetId) return { ok: false, error: 'sheetId is required.' };
   const headers = await authHeaders();
-  if (!(await isKnownSheet(sheetId, headers))) return { ok: false, error: 'sheetId is not in an active client registry.' };
+  if (!(await isKnownSheet(sheetId, headers, folderId))) {
+    return { ok: false, error: 'sheetId is not in an active client registry.' };
+  }
 
-  const tab = sheetName || (await resolveFirstSheetName(sheetId, headers));
+  const resolved = await resolveTabAndHeaderRow(sheetId, sheetName, headers);
+  if (!resolved) return { ok: false, error: `Sheet/tab "${sheetName}" not found.` };
+  const { tab, headerRowNumber } = resolved;
+
   const res = await fetch(`${SHEETS_API}/${sheetId}/values/${encodeURIComponent(tab)}`, { headers });
   if (!res.ok) return { ok: false, error: `Sheet/tab "${tab}" not found or could not be read (HTTP ${res.status}).` };
   const body = await res.json();
   const values = body.values || [];
-  if (values.length === 0) return { ok: true, headers: [], rows: [] };
+  const headerIdx = headerRowNumber - 1; // 0-based
+  if (values.length <= headerIdx) return { ok: true, headers: [], rows: [] };
 
-  const headerRow = values[0].map((h) => String(h));
+  const headerRow = values[headerIdx].map((h) => String(h));
   const rows = [];
-  for (let r = 1; r < values.length; r++) {
+  for (let r = headerIdx + 1; r < values.length; r++) {
     const rowValues = values[r] || [];
     const isBlank = headerRow.every((_, c) => rowValues[c] === undefined || rowValues[c] === '');
-    if (isBlank) continue;
+    // A fully blank row ends the data table, rather than being skipped over —
+    // this is what keeps a trailing reference section on the same tab (e.g.
+    // the Google tab's "Character counts" / "GROUNDING AND QUALITY NOTES"
+    // blocks below a blank row) from being parsed as campaign rows.
+    if (isBlank) break;
     const obj = {};
     headerRow.forEach((h, c) => {
       obj[h] = rowValues[c] !== undefined ? rowValues[c] : '';
@@ -236,32 +315,57 @@ async function readSheet(sheetId, sheetName) {
 // approval never share a row space. The tab is created lazily, only the
 // first time someone actually comments on an asset in that campaign, so a
 // client's sheet gains no clutter until there's something to record.
+//
+// "Channels" records which ad format(s) an asset is usable for: "Meta",
+// "Google", "Meta, Google", or blank (not yet classified) — free text
+// rather than an enum so a future format doesn't need a backend change.
 const ASSET_FEEDBACK_TAB = 'Asset Feedback';
-const ASSET_FEEDBACK_HEADERS = ['File', 'Approved', 'Feedback'];
+const ASSET_FEEDBACK_HEADERS = ['File', 'Approved', 'Feedback', 'Channels'];
 
 async function ensureAssetFeedbackTab(sheetId, headers) {
   const metaRes = await fetch(`${SHEETS_API}/${sheetId}?fields=sheets.properties`, { headers });
   if (!metaRes.ok) throw new Error(`Could not read spreadsheet metadata (HTTP ${metaRes.status}).`);
   const meta = await metaRes.json();
-  const exists = (meta.sheets || []).some((s) => s.properties.title === ASSET_FEEDBACK_TAB);
-  if (exists) return;
+  const existingSheet = (meta.sheets || []).find((s) => s.properties.title === ASSET_FEEDBACK_TAB);
 
-  const addRes = await fetch(`${SHEETS_API}/${sheetId}:batchUpdate`, {
-    method: 'POST',
-    headers: { ...headers, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ requests: [{ addSheet: { properties: { title: ASSET_FEEDBACK_TAB } } }] }),
-  });
-  if (!addRes.ok) {
-    const text = await addRes.text().catch(() => '');
-    throw new Error(`Could not create "${ASSET_FEEDBACK_TAB}" tab (HTTP ${addRes.status}): ${text}`);
+  if (!existingSheet) {
+    const addRes = await fetch(`${SHEETS_API}/${sheetId}:batchUpdate`, {
+      method: 'POST',
+      headers: { ...headers, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ requests: [{ addSheet: { properties: { title: ASSET_FEEDBACK_TAB } } }] }),
+    });
+    if (!addRes.ok) {
+      const text = await addRes.text().catch(() => '');
+      throw new Error(`Could not create "${ASSET_FEEDBACK_TAB}" tab (HTTP ${addRes.status}): ${text}`);
+    }
+    await putAssetFeedbackHeaderRow(sheetId, headers, ASSET_FEEDBACK_HEADERS);
+    return;
   }
 
+  // The tab already exists — e.g. from before "Channels" existed. Add any
+  // header this version expects that isn't there yet, rather than treating
+  // "tab exists" as "fully up to date" and leaving older sheets stuck
+  // without a Channels column.
+  const headerRes = await fetch(
+    `${SHEETS_API}/${sheetId}/values/${encodeURIComponent(ASSET_FEEDBACK_TAB + '!1:1')}`,
+    { headers }
+  );
+  if (!headerRes.ok) throw new Error(`Could not read "${ASSET_FEEDBACK_TAB}" header row (HTTP ${headerRes.status}).`);
+  const headerBody = await headerRes.json();
+  const existingHeaders = (headerBody.values && headerBody.values[0]) || [];
+  const missing = ASSET_FEEDBACK_HEADERS.filter((h) => !existingHeaders.includes(h));
+  if (missing.length) {
+    await putAssetFeedbackHeaderRow(sheetId, headers, [...existingHeaders, ...missing]);
+  }
+}
+
+async function putAssetFeedbackHeaderRow(sheetId, headers, headerValues) {
   const headerRes = await fetch(
     `${SHEETS_API}/${sheetId}/values/${encodeURIComponent(ASSET_FEEDBACK_TAB + '!A1')}?valueInputOption=RAW`,
     {
       method: 'PUT',
       headers: { ...headers, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ values: [ASSET_FEEDBACK_HEADERS] }),
+      body: JSON.stringify({ values: [headerValues] }),
     }
   );
   if (!headerRes.ok) {
@@ -278,13 +382,15 @@ async function readAssetFeedbackValues(sheetId, headers) {
   return body.values && body.values.length ? body.values : [ASSET_FEEDBACK_HEADERS];
 }
 
-// Returns { ok, byFile: { "<filename>": { File, Approved, Feedback } } } so
-// the frontend can prefill previously-saved feedback on load, not just show
-// blank boxes every visit.
-async function readAssetFeedback(sheetId) {
+// Returns { ok, byFile: { "<filename>": { File, Approved, Feedback, Channels } } }
+// so the frontend can prefill previously-saved feedback on load, not just
+// show blank boxes every visit.
+async function readAssetFeedback(sheetId, folderId) {
   if (!sheetId) return { ok: false, error: 'sheetId is required.' };
   const headers = await authHeaders();
-  if (!(await isKnownSheet(sheetId, headers))) return { ok: false, error: 'sheetId is not in an active client registry.' };
+  if (!(await isKnownSheet(sheetId, headers, folderId))) {
+    return { ok: false, error: 'sheetId is not in an active client registry.' };
+  }
 
   const values = await readAssetFeedbackValues(sheetId, headers);
   const headerRow = values[0];
@@ -303,14 +409,15 @@ async function readAssetFeedback(sheetId) {
   return { ok: true, byFile };
 }
 
-// Writes {Approved, Feedback} for one filename, creating that row (and the
-// tab itself, on the very first call for a campaign) if it doesn't exist yet.
+// Writes {Approved, Feedback, Channels} for one filename, creating that row
+// (and the tab itself, on the very first call for a campaign) if it doesn't
+// exist yet.
 async function writeAssetFeedback(payload) {
-  const { sheetId, fileName, updates } = payload || {};
+  const { sheetId, fileName, updates, folderId } = payload || {};
   if (!sheetId || !fileName) return { ok: false, error: 'sheetId and fileName are required.' };
 
   const headers = await authHeaders();
-  if (!(await isKnownSheet(sheetId, headers))) {
+  if (!(await isKnownSheet(sheetId, headers, folderId))) {
     return { ok: false, error: 'sheetId is not in an active client registry — refusing to write.' };
   }
 
@@ -368,16 +475,22 @@ async function writeAssetFeedback(payload) {
 }
 
 async function writeUpdate(payload) {
-  const { sheetId, sheetName, row, updates } = payload || {};
+  const { sheetId, sheetName, row, updates, folderId } = payload || {};
   if (!sheetId || !row) return { ok: false, error: 'sheetId and row are required.' };
 
   const headers = await authHeaders();
-  if (!(await isKnownSheet(sheetId, headers))) {
+  if (!(await isKnownSheet(sheetId, headers, folderId))) {
     return { ok: false, error: 'sheetId is not in an active client registry — refusing to write.' };
   }
 
-  const tab = sheetName || (await resolveFirstSheetName(sheetId, headers));
-  const headerRes = await fetch(`${SHEETS_API}/${sheetId}/values/${encodeURIComponent(`${tab}!1:1`)}`, { headers });
+  const resolved = await resolveTabAndHeaderRow(sheetId, sheetName, headers);
+  if (!resolved) return { ok: false, error: `Sheet/tab "${sheetName}" not found.` };
+  const { tab, headerRowNumber } = resolved;
+
+  const headerRes = await fetch(
+    `${SHEETS_API}/${sheetId}/values/${encodeURIComponent(`${tab}!${headerRowNumber}:${headerRowNumber}`)}`,
+    { headers }
+  );
   if (!headerRes.ok) return { ok: false, error: `Sheet/tab "${tab}" not found.` };
   const headerBody = await headerRes.json();
   const headerRow = (headerBody.values && headerBody.values[0]) || [];
@@ -430,9 +543,9 @@ app.get('/', async (req, res) => {
     const { action, folderId, sheetId, sheetName } = req.query;
     let result;
     if (action === 'folder') result = await listFolder(folderId);
-    else if (action === 'sheet') result = await readSheet(sheetId, sheetName);
+    else if (action === 'sheet') result = await readSheet(sheetId, sheetName, folderId);
     else if (action === 'registry') result = await readRegistry(sheetId);
-    else if (action === 'assetFeedback') result = await readAssetFeedback(sheetId);
+    else if (action === 'assetFeedback') result = await readAssetFeedback(sheetId, folderId);
     else result = { ok: false, error: 'Unknown or missing action.' };
     res.json(result);
   } catch (err) {
