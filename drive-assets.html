@@ -98,9 +98,10 @@
     border: 1px solid #ccc; border-radius: 6px; resize: vertical;
   }
 
-  /* Campaign-level info, shown once for Meta only (Google's asset-group
-     rows each carry their own URL/paths - nothing is campaign-constant). */
+  /* Campaign-level info, shown once per section above that section's cards -
+     Meta's own campaign-constant fields, or Google's (GOOGLE_CAMPAIGN_INFO_HEADERS). */
   .field-grid { display: grid; grid-template-columns: 180px 1fr; border: 1px solid #e2e2e6; border-left: 3px solid var(--meta-accent); border-radius: 10px; overflow: hidden; background: #fff; }
+  .ads-section.google .field-grid { border-left-color: var(--google-accent); }
   .field-grid .field-label, .field-grid .field-value {
     padding: 9px 14px; border-top: 1px solid #eee; font-size: 13px;
   }
@@ -164,10 +165,6 @@
     width: 100%; min-height: 50px; font: inherit; padding: 6px;
     border: 1px solid #ccc; border-radius: 6px; resize: vertical;
   }
-  /* "Meta"/"Google" usability checkboxes - independent, not mutually
-     exclusive, so both-checked means the asset works for both formats. */
-  .channels-row { display: flex; flex-wrap: wrap; align-items: center; }
-
   @media (prefers-color-scheme: dark) {
     :root {
       --meta-accent: #91A4FF; --meta-tint: rgba(59, 91, 219, 0.22);
@@ -229,6 +226,18 @@
   const LONG_HEADLINE_PATTERN = /^long headline \d+$/i;
   const DESCRIPTION_PATTERN = /^description \d+$/i;
   const GOOGLE_META_FIELDS = ['Category', 'Final URL', 'Display Path 1', 'Display Path 2', 'Business Name', 'Call To Action', 'Search Themes'];
+
+  // The Google tab's own campaign-constant columns (added alongside Meta's
+  // matching field names, same literal header strings) - an explicit
+  // allowlist rather than the broad "anything not copy-shaped" exclusion
+  // Meta's own campaign-info grid uses, because Google's per-asset-group
+  // columns (Category, Final URL, Business Name, Call To Action, Search
+  // Themes, etc.) are NOT campaign-constant and must not leak into this grid.
+  const GOOGLE_CAMPAIGN_INFO_HEADERS = [
+    'CAMPAIGN AIM:', 'MEDIA CHANNELS:', 'CAMPAIGN OBJECTIVE:', 'CAMPAIGN SETTINGS:',
+    'CAMPAIGN NAME:', 'BUDGET:', 'WHEN TO LAUNCH:', 'TARGET COUNTRIES:',
+    'AD SETS:', 'AUDIENCE EXCLUSIONS:', 'CREATIVE FORMAT CONFIGURATIONS:', 'URL Parameters:',
+  ];
 
   // The two ad-copy formats a campaign sheet's tabs can hold, in display
   // order (Meta section renders before Google on the page). "Meta" falls
@@ -550,6 +559,13 @@
     wrap.className = 'copy-group-grid';
 
     rows.forEach(({ row, values }) => {
+      // Unused padding rows (e.g. COPY NUMBER 16-19 with nothing filled in
+      // but Approved=FALSE) have no hook and no body - skip rendering a
+      // card for those rather than showing an empty "Copy 17" placeholder.
+      const hookVal = hookHeader ? values[hookHeader] : '';
+      const bodyVal = bodyHeader ? values[bodyHeader] : '';
+      if (!String(hookVal || '').trim() && !String(bodyVal || '').trim()) return;
+
       const card = document.createElement('div');
       card.className = 'copy-card';
 
@@ -634,9 +650,13 @@
     return wrap;
   }
 
-  function renderCampaignInfo(headers, rows) {
-    const excluded = h => COPY_TABLE_PATTERN.test(h) || APPROVED_PATTERN.test(h) || FEEDBACK_PATTERN.test(h);
-    const infoHeaders = headers.filter(h => h.trim() && !excluded(h));
+  function renderCampaignInfo(headers, rows, allowlist) {
+    const infoHeaders = allowlist
+      ? headers.filter(h => allowlist.includes(h))
+      : headers.filter(h => {
+          const excluded = COPY_TABLE_PATTERN.test(h) || APPROVED_PATTERN.test(h) || FEEDBACK_PATTERN.test(h);
+          return h.trim() && !excluded;
+        });
     if (!infoHeaders.length) return null;
 
     const grid = document.createElement('div');
@@ -698,48 +718,11 @@
     grid.appendChild(approvedLabel);
     grid.appendChild(approvedVal);
 
-    // Usable for: two independent checkboxes, not a single either/or choice —
-    // both checked means the asset works for both formats, neither checked
-    // means it hasn't been classified yet. Toggling this doesn't live-move
-    // the card to a different creative group below - reload to see it moved,
-    // not worth a live-regroup for this internal tool.
-    const channelsLabel = document.createElement('div');
-    channelsLabel.className = 'field-label';
-    channelsLabel.textContent = 'Usable for';
-    const channelsVal = document.createElement('div');
-    channelsVal.className = 'channels-row';
-    const parsed = parseChannels(existing && existing.Channels);
-    const metaCb = document.createElement('input');
-    metaCb.type = 'checkbox';
-    metaCb.checked = parsed.meta;
-    const googleCb = document.createElement('input');
-    googleCb.type = 'checkbox';
-    googleCb.checked = parsed.google;
-    const channelsStatus = document.createElement('span');
-    channelsStatus.className = 'save-indicator';
-
-    function buildChannelsPayload() {
-      const selected = [];
-      if (metaCb.checked) selected.push('Meta');
-      if (googleCb.checked) selected.push('Google');
-      return { sheetId: primarySheetRef.id, fileName, updates: { Channels: selected.join(', ') }, folderId: primarySheetRef.folderId };
-    }
-    attachAutoSave(metaCb, channelsStatus, () => buildChannelsPayload());
-    attachAutoSave(googleCb, channelsStatus, () => buildChannelsPayload());
-
-    const metaLabel = document.createElement('label');
-    metaLabel.className = 'checkbox';
-    metaLabel.appendChild(metaCb);
-    metaLabel.appendChild(document.createTextNode('Meta'));
-    const googleLabel = document.createElement('label');
-    googleLabel.className = 'checkbox';
-    googleLabel.appendChild(googleCb);
-    googleLabel.appendChild(document.createTextNode('Google'));
-    channelsVal.appendChild(metaLabel);
-    channelsVal.appendChild(googleLabel);
-    channelsVal.appendChild(channelsStatus);
-    grid.appendChild(channelsLabel);
-    grid.appendChild(channelsVal);
+    // Usable-for is stated once already, by whichever creative-group heading
+    // this asset's card sits under ("Applicable for Meta Ads & Google Ads"
+    // etc.) - repeating it as a checkbox on every single card was redundant.
+    // Editing Channels now happens directly in the sheet's Asset Feedback
+    // tab, not from this UI.
 
     const feedbackLabel = document.createElement('div');
     feedbackLabel.className = 'field-label';
@@ -832,8 +815,26 @@
       const { headers, rows } = sheetData;
 
       if (format === 'Google') {
+        // Campaign details first, same as Meta's own placement - the 12
+        // campaign-constant columns added alongside the per-asset-group ones.
+        const campaignInfo = renderCampaignInfo(headers, rows, GOOGLE_CAMPAIGN_INFO_HEADERS);
+        if (campaignInfo) {
+          const infoHeading = document.createElement('h4');
+          infoHeading.className = 'block-heading';
+          infoHeading.textContent = 'Campaign details';
+          section.appendChild(infoHeading);
+          section.appendChild(campaignInfo);
+        }
         const groups = renderGoogleAssetGroups(headers, rows, sheetRef);
-        if (groups) section.appendChild(groups);
+        if (groups) {
+          if (campaignInfo) {
+            const groupsHeading = document.createElement('h4');
+            groupsHeading.className = 'block-heading';
+            groupsHeading.textContent = 'Asset groups';
+            section.appendChild(groupsHeading);
+          }
+          section.appendChild(groups);
+        }
       } else {
         // Campaign details first (Lionel's request) — the copy cards repeat
         // per variant, so leading with the once-only overview reads better.
