@@ -5,7 +5,11 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Campaign Assets</title>
 <style>
-  :root { color-scheme: light dark; }
+  :root {
+    color-scheme: light dark;
+    --meta-accent: #3B5BDB; --meta-tint: #EEF2FF;
+    --google-accent: #16A34A; --google-tint: #E6F4EC;
+  }
   * { box-sizing: border-box; }
   html, body {
     margin: 0; padding: 0; min-height: 100%;
@@ -31,11 +35,6 @@
   nav li a.active { background: #eaf1fd; border-left-color: #1a73e8; color: #1a73e8; font-weight: 600; }
   main { flex: 1; min-width: 0; padding: 20px 24px 60px; max-width: 1400px; }
   h2.campaign-title { margin: 0 0 16px; font-size: 20px; color: #222; }
-  section { margin-bottom: 0; }
-  section > h3 {
-    font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em;
-    color: #8a8a8e; margin: 0 0 8px; font-weight: 700;
-  }
   h4.block-heading {
     font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em;
     color: #8a8a8e; margin: 20px 0 8px; font-weight: 700;
@@ -45,65 +44,44 @@
   .status { color: #8a8a8e; font-size: 14px; padding: 16px 0; }
   .status.error { color: #c0392b; white-space: pre-wrap; }
 
-  /* Two formats (Meta / Google) side by side instead of stacked full-width
-     blocks - the single biggest fix for the page's wasted horizontal space.
-     A lone format (no sibling yet) spans both columns rather than leaving
-     one empty. */
-  .copy-columns {
+  /* Meta Ads and Google Ads are now two distinct full-width sections, each
+     stacked vertically (Meta first, then Google), each with its OWN 2-column
+     card grid inside - not side by side as two columns of one grid, which
+     desynced badly the moment one side had a "Campaign details" block the
+     other didn't. The section header itself carries the format's colour. */
+  .ads-section { margin-bottom: 36px; }
+  .ads-section > h3 {
+    font-size: 13px; text-transform: uppercase; letter-spacing: 0.05em;
+    font-weight: 800; margin: 0 0 14px; padding: 7px 14px; border-radius: 999px;
+    display: inline-block;
+  }
+  .ads-section.meta > h3 { color: var(--meta-accent); background: var(--meta-tint); }
+  .ads-section.google > h3 { color: var(--google-accent); background: var(--google-tint); }
+
+  /* Shared card shell for one copy variant (Meta: one hook/body/headline
+     row; Google: one PMax asset group), 2-per-row via real CSS Grid so two
+     cards in the same row always start at the same top edge regardless of
+     how tall either one's content is - no masonry/flex drift. */
+  .copy-group-grid {
     display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 20px; align-items: start; margin-bottom: 32px;
+    gap: 14px; align-items: start;
   }
-  .copy-columns > section.span-2 { grid-column: 1 / -1; }
   @media (max-width: 900px) {
-    .copy-columns { grid-template-columns: 1fr; }
+    .copy-group-grid { grid-template-columns: 1fr; }
   }
-
-  /* Copy-variant table (Meta format) */
-  .scroll-hint {
-    font-size: 12px; color: #8a8a8e; margin: 0 0 6px; text-align: center;
+  .google-group-card, .copy-card {
+    background: #fff; border: 1px solid #e2e2e6; border-left: 3px solid transparent;
+    border-radius: 10px; padding: 12px 16px;
   }
-  .table-wrap { position: relative; overflow-x: auto; border: 1px solid #e2e2e6; border-radius: 10px; background: #fff; }
-  /* Right-edge fade signals "more columns this way" — only added when the
-     table actually overflows, and fades out once scrolled to the end. */
-  .table-wrap.scrollable::after {
-    content: ''; position: absolute; top: 0; right: 0; bottom: 0; width: 28px;
-    background: linear-gradient(to right, transparent, #fff);
-    pointer-events: none; opacity: 1; transition: opacity 0.2s;
-  }
-  .table-wrap.scrollable.at-end::after { opacity: 0; }
-  table.copy-table { border-collapse: collapse; width: 100%; min-width: 560px; }
-  table.copy-table th, table.copy-table td {
-    padding: 8px 12px; border-bottom: 1px solid #eee; font-size: 13px;
-    text-align: left; vertical-align: top;
-  }
-  table.copy-table th {
-    background: #fafafa; font-size: 11px; text-transform: uppercase; letter-spacing: 0.03em;
-    color: #666; font-weight: 700; white-space: nowrap;
-  }
-  table.copy-table tr:last-child td { border-bottom: none; }
-  table.copy-table td.wrap { white-space: pre-line; word-break: break-word; min-width: 180px; }
-  table.copy-table td.approved-cell { text-align: center; }
-  table.copy-table td.feedback-cell { min-width: 220px; }
-  table.copy-table th.copy-number-cell, table.copy-table td.copy-number-cell { width: 50px; white-space: nowrap; }
-  table.copy-table td textarea {
-    width: 100%; min-height: 70px; font: inherit; padding: 6px;
-    border: 1px solid #ccc; border-radius: 6px; resize: vertical;
-  }
-
-  /* Google PMax format: one compact card per asset group instead of a
-     25+-column table (15 headlines, 5 long headlines, 5 descriptions don't
-     fit a table at all) - headlines/long headlines/descriptions are each
-     consolidated into a single chip/line list per card. */
-  .google-groups { display: flex; flex-direction: column; gap: 12px; }
-  .google-group-card {
-    background: #fff; border: 1px solid #e2e2e6; border-radius: 10px; padding: 12px 16px;
-  }
-  .google-group-card h4 { margin: 0; font-size: 14px; color: #222; }
-  .google-group-meta { margin-top: 4px; font-size: 12px; color: #8a8a8e; word-break: break-word; }
-  .google-group-card h5 {
+  .ads-section.meta .google-group-card, .ads-section.meta .copy-card { border-left-color: var(--meta-accent); }
+  .ads-section.google .google-group-card, .ads-section.google .copy-card { border-left-color: var(--google-accent); }
+  .google-group-card h4, .copy-card h4 { margin: 0; font-size: 14px; color: #222; }
+  .google-group-meta, .copy-card-meta { margin-top: 4px; font-size: 12px; color: #8a8a8e; word-break: break-word; }
+  .google-group-card h5, .copy-card h5 {
     margin: 10px 0 4px; font-size: 11px; text-transform: uppercase; letter-spacing: 0.03em;
     color: #8a8a8e; font-weight: 700;
   }
+  .copy-card-body { margin: 8px 0 0; font-size: 13px; color: #333; white-space: pre-line; }
   .pill-list { display: flex; flex-wrap: wrap; gap: 6px; }
   .pill {
     display: inline-block; background: #f0f0f2; color: #333; font-size: 12px;
@@ -120,8 +98,9 @@
     border: 1px solid #ccc; border-radius: 6px; resize: vertical;
   }
 
-  /* Campaign-level info, shown once per format */
-  .field-grid { display: grid; grid-template-columns: 180px 1fr; border: 1px solid #e2e2e6; border-radius: 10px; overflow: hidden; background: #fff; }
+  /* Campaign-level info, shown once for Meta only (Google's asset-group
+     rows each carry their own URL/paths - nothing is campaign-constant). */
+  .field-grid { display: grid; grid-template-columns: 180px 1fr; border: 1px solid #e2e2e6; border-left: 3px solid var(--meta-accent); border-radius: 10px; overflow: hidden; background: #fff; }
   .field-grid .field-label, .field-grid .field-value {
     padding: 9px 14px; border-top: 1px solid #eee; font-size: 13px;
   }
@@ -140,6 +119,15 @@
   .save-indicator.pending { color: #b8860b; }
   .save-indicator.ok { color: #1a8a3e; }
   .save-indicator.err { color: #c0392b; }
+
+  /* Creative group headings (grouped by saved Channels applicability, not
+     just media type) - blue for anything Meta-usable (including "both",
+     per Lionel's explicit call to reuse blue there rather than a third
+     colour), green for Google-only, neutral grey for not yet classified. */
+  .creative-group-heading.creative-heading-both,
+  .creative-group-heading.creative-heading-meta { color: var(--meta-accent); }
+  .creative-group-heading.creative-heading-google { color: var(--google-accent); }
+  .creative-group-heading.creative-heading-none { color: #8a8a8e; }
 
   /* Static creatives and videos: a real two-column grid instead of a single
      narrow (max 420px) card stacked one-per-row, which left most of the
@@ -181,23 +169,27 @@
   .channels-row { display: flex; flex-wrap: wrap; align-items: center; }
 
   @media (prefers-color-scheme: dark) {
+    :root {
+      --meta-accent: #91A4FF; --meta-tint: rgba(59, 91, 219, 0.22);
+      --google-accent: #4ADE80; --google-tint: rgba(22, 163, 74, 0.2);
+    }
     html, body { background: #1c1c1e; }
     nav { background: #2c2c2e; border-right-color: #3a3a3c; }
     nav li a { color: #ddd; }
     nav li a:hover { background: #3a3a3c; }
     nav li a.active { background: #1e3a5f; }
     h2.campaign-title { color: #eee; }
-    .table-wrap, table.copy-table th, .field-grid, .asset-block, .google-group-card { background: #2c2c2e; border-color: #3a3a3c; }
-    .table-wrap.scrollable::after { background: linear-gradient(to right, transparent, #2c2c2e); }
-    .scroll-hint { color: #8a8a8e; }
-    table.copy-table th, .asset-block h4 { background: #262628; }
-    table.copy-table th, table.copy-table td, .field-grid .field-label, .field-grid .field-value, .asset-feedback, .google-group-controls { border-color: #3a3a3c; }
-    .field-label, table.copy-table th, .asset-feedback .field-label { color: #bbb; }
-    .field-value, table.copy-table td { color: #eee; }
+    .field-grid, .asset-block, .google-group-card, .copy-card { background: #2c2c2e; border-color: #3a3a3c; }
+    .asset-block h4 { background: #262628; }
+    .field-grid .field-label, .field-grid .field-value, .asset-feedback, .google-group-controls { border-color: #3a3a3c; }
+    .field-label, .asset-feedback .field-label { color: #bbb; }
+    .field-value { color: #eee; }
     .asset-block img { background: #1c1c1e; }
-    .google-group-card h4 { color: #eee; }
+    .google-group-card h4, .copy-card h4 { color: #eee; }
+    .copy-card-body { color: #ddd; }
     .pill { background: #3a3a3c; color: #eee; }
     ul.line-list { color: #ddd; }
+    .creative-group-heading.creative-heading-none { color: #9a9a9e; }
   }
   @media (max-width: 720px) {
     .field-grid, .asset-feedback { grid-template-columns: 130px 1fr; }
@@ -221,15 +213,16 @@
   const IMAGE_FULL = (id) => `https://drive.google.com/thumbnail?sz=w2000&id=${id}`;
   const VIDEO_PREVIEW = (id) => `https://drive.google.com/file/d/${id}/preview`;
 
-  // Which sheet headers form the compact copy-variant table vs. the
-  // once-only campaign-info block (Meta format only - the Google format's
-  // own renderer below handles its columns directly, since a once-only
-  // "campaign info" grid doesn't apply there: every asset-group row carries
-  // its own URL/paths/business name, none of it constant across rows).
-  // "headlines?" also matches the Google tab's "Headline N"/"Long Headline
-  // N" columns, which is fine - that tab never reaches renderCopyTable.
+  // Which sheet headers form the Meta copy fields vs. the once-only
+  // campaign-info block. "headlines?" also matches the Google tab's
+  // "Headline N"/"Long Headline N" columns, which is fine - that tab never
+  // reaches renderMetaCopyCards (it's gated on HOOK_PATTERN/BODY_PATTERN,
+  // which only exist on a Meta-shaped tab).
   const COPY_TABLE_PATTERN = /copy number|hook concepts|body copy|headlines?/i;
   const COPY_NUMBER_PATTERN = /copy number/i;
+  const HOOK_PATTERN = /hook concepts/i;
+  const BODY_PATTERN = /body copy/i;
+  const META_HEADLINE_PATTERN = /^headlines?:?$/i; // Meta's single field, not Google's "Headline N"
   const APPROVED_PATTERN = /approved/i;
   const FEEDBACK_PATTERN = /feedback/i;
   const HEADLINE_PATTERN = /^headline \d+$/i;
@@ -238,13 +231,24 @@
   const GOOGLE_META_FIELDS = ['Category', 'Final URL', 'Display Path 1', 'Display Path 2', 'Business Name', 'Call To Action', 'Search Themes'];
 
   // The two ad-copy formats a campaign sheet's tabs can hold, in display
-  // order. "Meta" falls back to the backend's own first-tab default when no
-  // tab is literally named "Meta" (older campaign sheets predate this
-  // convention). "Google" has no fallback - most campaigns don't have a
-  // Google tab yet, and that's not an error, just nothing to show.
+  // order (Meta section renders before Google on the page). "Meta" falls
+  // back to the backend's own first-tab default when no tab is literally
+  // named "Meta" (older campaign sheets predate this convention). "Google"
+  // has no fallback - most campaigns don't have a Google tab yet, and
+  // that's not an error, just nothing to show.
   const FORMATS = [
     { key: 'Meta', fallbackToDefaultTab: true },
     { key: 'Google', fallbackToDefaultTab: false },
+  ];
+
+  // Creative groups, by saved Channels applicability - in display order.
+  // "both" and "meta" both read as blue (Lionel's explicit call: reuse
+  // Meta's blue for "both" rather than inventing a third colour).
+  const CREATIVE_GROUPS = [
+    { key: 'both', label: 'Applicable for Meta Ads & Google Ads', cls: 'creative-heading-both' },
+    { key: 'meta', label: 'Applicable for Meta Ads', cls: 'creative-heading-meta' },
+    { key: 'google', label: 'Applicable for Google Ads', cls: 'creative-heading-google' },
+    { key: 'none', label: 'Not yet classified', cls: 'creative-heading-none' },
   ];
 
   let CAMPAIGNS = [];
@@ -458,75 +462,6 @@
     renderCampaign(folderData, sheetSections, { id: primarySheetId, folderId: campaign.folderId }, assetFeedbackByFile);
   }
 
-  function renderCopyTable(headers, rows, sheetRef) {
-    const copyHeaders = headers.filter(h => COPY_TABLE_PATTERN.test(h));
-    const approvedHeader = headers.find(h => APPROVED_PATTERN.test(h));
-    const feedbackHeader = headers.find(h => FEEDBACK_PATTERN.test(h));
-    if (!copyHeaders.length) return null;
-
-    const wrap = document.createElement('div');
-    wrap.className = 'table-wrap';
-    const table = document.createElement('table');
-    table.className = 'copy-table';
-
-    const thead = document.createElement('thead');
-    const headRow = document.createElement('tr');
-    [...copyHeaders, approvedHeader && 'Approved', feedbackHeader && 'Feedback']
-      .filter(Boolean)
-      .forEach(h => {
-        const th = document.createElement('th');
-        if (COPY_NUMBER_PATTERN.test(h)) th.className = 'copy-number-cell';
-        th.textContent = h.replace(/\s*\n\s*/g, ' ').replace(/:$/, '');
-        headRow.appendChild(th);
-      });
-    thead.appendChild(headRow);
-    table.appendChild(thead);
-
-    const tbody = document.createElement('tbody');
-    rows.forEach(({ row, values }) => {
-      const tr = document.createElement('tr');
-      copyHeaders.forEach(h => {
-        const td = document.createElement('td');
-        td.className = COPY_NUMBER_PATTERN.test(h) ? 'copy-number-cell' : 'wrap';
-        td.textContent = values[h] || '';
-        tr.appendChild(td);
-      });
-
-      if (approvedHeader) {
-        const td = document.createElement('td');
-        td.className = 'approved-cell';
-        const cb = document.createElement('input');
-        cb.type = 'checkbox';
-        cb.checked = values[approvedHeader] === true || String(values[approvedHeader]).toUpperCase() === 'TRUE';
-        const status = document.createElement('span');
-        status.className = 'save-indicator';
-        attachAutoSave(cb, status, (value) => rowSavePayload(sheetRef, row, { [approvedHeader]: value }));
-        td.appendChild(cb);
-        td.appendChild(status);
-        tr.appendChild(td);
-      }
-
-      if (feedbackHeader) {
-        const td = document.createElement('td');
-        td.className = 'feedback-cell';
-        const ta = document.createElement('textarea');
-        ta.value = values[feedbackHeader] || '';
-        const status = document.createElement('span');
-        status.className = 'save-indicator';
-        attachAutoSave(ta, status, (value) => rowSavePayload(sheetRef, row, { [feedbackHeader]: value }));
-        td.appendChild(ta);
-        td.appendChild(document.createElement('br'));
-        td.appendChild(status);
-        tr.appendChild(td);
-      }
-
-      tbody.appendChild(tr);
-    });
-    table.appendChild(tbody);
-    wrap.appendChild(table);
-    return wrap;
-  }
-
   function appendPillList(container, label, headers, values) {
     const items = headers.map(h => values[h]).filter(v => v != null && String(v).trim() !== '');
     if (!items.length) return;
@@ -560,6 +495,100 @@
     container.appendChild(ul);
   }
 
+  // Shared Approved-checkbox + Feedback-textarea controls, appended to
+  // either a Meta copy-variant card or a Google asset-group card alike -
+  // same row-keyed save payload shape, only the row number/sheetRef differ.
+  function appendRowControls(card, approvedHeader, feedbackHeader, sheetRef, row, values) {
+    if (!approvedHeader && !feedbackHeader) return;
+    const controls = document.createElement('div');
+    controls.className = 'google-group-controls';
+
+    if (approvedHeader) {
+      const label = document.createElement('label');
+      label.className = 'checkbox';
+      const cb = document.createElement('input');
+      cb.type = 'checkbox';
+      cb.checked = values[approvedHeader] === true || String(values[approvedHeader]).toUpperCase() === 'TRUE';
+      const status = document.createElement('span');
+      status.className = 'save-indicator';
+      attachAutoSave(cb, status, (value) => rowSavePayload(sheetRef, row, { [approvedHeader]: value }));
+      label.appendChild(cb);
+      label.appendChild(document.createTextNode('Approved'));
+      controls.appendChild(label);
+      controls.appendChild(status);
+    }
+
+    if (feedbackHeader) {
+      const ta = document.createElement('textarea');
+      ta.placeholder = 'Feedback';
+      ta.value = values[feedbackHeader] || '';
+      const status = document.createElement('span');
+      status.className = 'save-indicator';
+      attachAutoSave(ta, status, (value) => rowSavePayload(sheetRef, row, { [feedbackHeader]: value }));
+      controls.appendChild(ta);
+      controls.appendChild(status);
+    }
+
+    card.appendChild(controls);
+  }
+
+  // Compact, consolidated rendering for the Meta format: one card per copy
+  // variant (= one sheet row), 2 per row, instead of one wide scrollable
+  // table - the table's own columns (hook/body/headline) become a heading,
+  // a body paragraph and a headline pill inside the card.
+  function renderMetaCopyCards(headers, rows, sheetRef) {
+    const hookHeader = headers.find(h => HOOK_PATTERN.test(h));
+    const bodyHeader = headers.find(h => BODY_PATTERN.test(h));
+    if (!hookHeader && !bodyHeader) return null; // not a Meta-shaped tab
+
+    const copyNumberHeader = headers.find(h => COPY_NUMBER_PATTERN.test(h));
+    const headlineHeader = headers.find(h => META_HEADLINE_PATTERN.test(h));
+    const approvedHeader = headers.find(h => APPROVED_PATTERN.test(h));
+    const feedbackHeader = headers.find(h => FEEDBACK_PATTERN.test(h));
+
+    const wrap = document.createElement('div');
+    wrap.className = 'copy-group-grid';
+
+    rows.forEach(({ row, values }) => {
+      const card = document.createElement('div');
+      card.className = 'copy-card';
+
+      const copyNum = copyNumberHeader ? values[copyNumberHeader] : null;
+      const h4 = document.createElement('h4');
+      h4.textContent = (hookHeader && values[hookHeader]) || (copyNum ? `Copy ${copyNum}` : '(untitled)');
+      card.appendChild(h4);
+
+      if (copyNum != null && String(copyNum).trim() !== '') {
+        const meta = document.createElement('div');
+        meta.className = 'copy-card-meta';
+        meta.textContent = `Copy ${copyNum}`;
+        card.appendChild(meta);
+      }
+
+      if (bodyHeader && values[bodyHeader]) {
+        const p = document.createElement('p');
+        p.className = 'copy-card-body';
+        p.textContent = values[bodyHeader];
+        card.appendChild(p);
+      }
+
+      if (headlineHeader && values[headlineHeader]) {
+        const h5 = document.createElement('h5');
+        h5.textContent = 'Headline';
+        card.appendChild(h5);
+        const pill = document.createElement('span');
+        pill.className = 'pill';
+        pill.textContent = values[headlineHeader];
+        card.appendChild(pill);
+      }
+
+      appendRowControls(card, approvedHeader, feedbackHeader, sheetRef, row, values);
+      wrap.appendChild(card);
+    });
+
+    return wrap;
+  }
+
   // Compact, consolidated rendering for the Google PMax format: one card per
   // asset group (= one sheet row) instead of a 25+-column table. Headlines /
   // long headlines / descriptions each collapse into a single chip or
@@ -576,7 +605,7 @@
     const descriptionHeaders = byNumber(DESCRIPTION_PATTERN);
 
     const wrap = document.createElement('div');
-    wrap.className = 'google-groups';
+    wrap.className = 'copy-group-grid';
 
     rows.forEach(({ row, values }) => {
       const card = document.createElement('div');
@@ -598,39 +627,7 @@
       appendLineList(card, 'Long headlines', longHeadlineHeaders, values);
       appendLineList(card, 'Descriptions', descriptionHeaders, values);
 
-      if (approvedHeader || feedbackHeader) {
-        const controls = document.createElement('div');
-        controls.className = 'google-group-controls';
-
-        if (approvedHeader) {
-          const label = document.createElement('label');
-          label.className = 'checkbox';
-          const cb = document.createElement('input');
-          cb.type = 'checkbox';
-          cb.checked = values[approvedHeader] === true || String(values[approvedHeader]).toUpperCase() === 'TRUE';
-          const status = document.createElement('span');
-          status.className = 'save-indicator';
-          attachAutoSave(cb, status, (value) => rowSavePayload(sheetRef, row, { [approvedHeader]: value }));
-          label.appendChild(cb);
-          label.appendChild(document.createTextNode('Approved'));
-          controls.appendChild(label);
-          controls.appendChild(status);
-        }
-
-        if (feedbackHeader) {
-          const ta = document.createElement('textarea');
-          ta.placeholder = 'Feedback';
-          ta.value = values[feedbackHeader] || '';
-          const status = document.createElement('span');
-          status.className = 'save-indicator';
-          attachAutoSave(ta, status, (value) => rowSavePayload(sheetRef, row, { [feedbackHeader]: value }));
-          controls.appendChild(ta);
-          controls.appendChild(status);
-        }
-
-        card.appendChild(controls);
-      }
-
+      appendRowControls(card, approvedHeader, feedbackHeader, sheetRef, row, values);
       wrap.appendChild(card);
     });
 
@@ -667,6 +664,18 @@
     return { meta: text.includes('meta'), google: text.includes('google') };
   }
 
+  // Which of the 4 CREATIVE_GROUPS an asset belongs in, from its saved
+  // Channels value - "both" when both boxes are checked, "none" when
+  // neither is (not yet classified), otherwise whichever single one is.
+  function creativeGroupKey(fileName, assetFeedbackByFile) {
+    const existing = assetFeedbackByFile[fileName];
+    const parsed = parseChannels(existing && existing.Channels);
+    if (parsed.meta && parsed.google) return 'both';
+    if (parsed.meta) return 'meta';
+    if (parsed.google) return 'google';
+    return 'none';
+  }
+
   function renderAssetFeedbackControls(fileName, primarySheetRef, existing) {
     const grid = document.createElement('div');
     grid.className = 'asset-feedback';
@@ -691,7 +700,9 @@
 
     // Usable for: two independent checkboxes, not a single either/or choice —
     // both checked means the asset works for both formats, neither checked
-    // means it hasn't been classified yet.
+    // means it hasn't been classified yet. Toggling this doesn't live-move
+    // the card to a different creative group below - reload to see it moved,
+    // not worth a live-regroup for this internal tool.
     const channelsLabel = document.createElement('div');
     channelsLabel.className = 'field-label';
     channelsLabel.textContent = 'Usable for';
@@ -755,164 +766,133 @@
     return grid;
   }
 
+  function buildImageBlock(img, primarySheetRef, assetFeedbackByFile) {
+    const block = document.createElement('div');
+    block.className = 'asset-block';
+    const h4 = document.createElement('h4');
+    h4.textContent = img.name;
+    block.appendChild(h4);
+    const el = document.createElement('img');
+    el.src = IMAGE_FULL(img.id);
+    el.alt = img.name;
+    el.loading = 'lazy';
+    el.decoding = 'async';
+    block.appendChild(el);
+    block.appendChild(renderAssetFeedbackControls(img.name, primarySheetRef, assetFeedbackByFile[img.name]));
+    return block;
+  }
+
+  function buildVideoBlock(v, primarySheetRef, assetFeedbackByFile) {
+    const block = document.createElement('div');
+    block.className = 'asset-block';
+    const h4 = document.createElement('h4');
+    h4.textContent = v.name;
+    block.appendChild(h4);
+    const wrap = document.createElement('div');
+    wrap.className = 'video-wrap';
+    // Real aspect ratio from Drive's videoMediaMetadata when available,
+    // instead of assuming 16:9 — this video is actually portrait, and
+    // forcing landscape either stretched or letterboxed it.
+    if (v.width && v.height) {
+      wrap.style.paddingTop = (v.height / v.width * 100) + '%';
+    }
+    const iframe = document.createElement('iframe');
+    iframe.src = VIDEO_PREVIEW(v.id);
+    iframe.loading = 'lazy';
+    iframe.allow = 'autoplay';
+    iframe.title = v.name;
+    wrap.appendChild(iframe);
+    block.appendChild(wrap);
+    block.appendChild(renderAssetFeedbackControls(v.name, primarySheetRef, assetFeedbackByFile[v.name]));
+    return block;
+  }
+
   function renderCampaign(folderData, sheetSections, primarySheetRef, assetFeedbackByFile) {
     content.innerHTML = '';
 
-    if (sheetSections.length) {
-      const columns = document.createElement('div');
-      columns.className = 'copy-columns';
+    // Meta Ads section, then Google Ads section, each full width, each
+    // stacked below the other (sheetSections is already Meta-before-Google
+    // per FORMATS' own order).
+    sheetSections.forEach(({ sheet, format, sheetRef, sheetData, error }) => {
+      const section = document.createElement('section');
+      section.className = 'ads-section ' + (format === 'Google' ? 'google' : 'meta');
+      const h3 = document.createElement('h3');
+      h3.textContent = format === 'Google' ? 'Google Ads' : 'Meta Ads';
+      section.appendChild(h3);
 
-      sheetSections.forEach(({ sheet, format, sheetRef, sheetData, error }) => {
-        const section = document.createElement('section');
-        if (sheetSections.length === 1) section.classList.add('span-2');
-        const h3 = document.createElement('h3');
-        h3.textContent = format; // the ad format ("Meta"/"Google"), not the Drive file title
-        section.appendChild(h3);
+      if (error) {
+        const div = document.createElement('div');
+        div.className = 'status error';
+        div.textContent = error;
+        section.appendChild(div);
+        content.appendChild(section);
+        return;
+      }
 
-        if (error) {
-          const div = document.createElement('div');
-          div.className = 'status error';
-          div.textContent = error;
-          section.appendChild(div);
-          columns.appendChild(section);
-          return;
+      const { headers, rows } = sheetData;
+
+      if (format === 'Google') {
+        const groups = renderGoogleAssetGroups(headers, rows, sheetRef);
+        if (groups) section.appendChild(groups);
+      } else {
+        // Campaign details first (Lionel's request) — the copy cards repeat
+        // per variant, so leading with the once-only overview reads better.
+        const campaignInfo = renderCampaignInfo(headers, rows);
+        if (campaignInfo) {
+          const infoHeading = document.createElement('h4');
+          infoHeading.className = 'block-heading';
+          infoHeading.textContent = 'Campaign details';
+          section.appendChild(infoHeading);
+          section.appendChild(campaignInfo);
         }
-
-        const { headers, rows } = sheetData;
-
-        if (format === 'Google') {
-          const groups = renderGoogleAssetGroups(headers, rows, sheetRef);
-          if (groups) section.appendChild(groups);
-        } else {
-          // Campaign details first (Lionel's request) — the copy table
-          // repeats per variant, so leading with the once-only overview
-          // reads better. Google has no once-only overview: every asset
-          // group row carries its own URL/paths, nothing is campaign-constant.
-          const campaignInfo = renderCampaignInfo(headers, rows);
+        const cards = renderMetaCopyCards(headers, rows, sheetRef);
+        if (cards) {
           if (campaignInfo) {
-            const infoHeading = document.createElement('h4');
-            infoHeading.className = 'block-heading';
-            infoHeading.textContent = 'Campaign details';
-            section.appendChild(infoHeading);
-            section.appendChild(campaignInfo);
+            const copyHeading = document.createElement('h4');
+            copyHeading.className = 'block-heading';
+            copyHeading.textContent = 'Copy';
+            section.appendChild(copyHeading);
           }
-          const copyTable = renderCopyTable(headers, rows, sheetRef);
-          if (copyTable) {
-            if (campaignInfo) {
-              const copyHeading = document.createElement('h4');
-              copyHeading.className = 'block-heading';
-              copyHeading.textContent = 'Copy';
-              section.appendChild(copyHeading);
-            }
-            section.appendChild(copyTable);
-          }
+          section.appendChild(cards);
         }
+      }
 
-        columns.appendChild(section);
-      });
+      content.appendChild(section);
+    });
 
-      content.appendChild(columns);
-    }
+    // Creatives grouped by saved Channels applicability (both / Meta-only /
+    // Google-only / not yet classified) - images before videos within each
+    // group, each still its own two-column grid.
+    let anyCreatives = false;
+    CREATIVE_GROUPS.forEach(g => {
+      const imgs = folderData.images.filter(img => creativeGroupKey(img.name, assetFeedbackByFile) === g.key);
+      const vids = folderData.videos.filter(v => creativeGroupKey(v.name, assetFeedbackByFile) === g.key);
+      if (!imgs.length && !vids.length) return;
+      anyCreatives = true;
 
-    // Images before video, each as its own two-column grid.
-    if (folderData.images.length) {
       const heading = document.createElement('h4');
-      heading.className = 'block-heading';
-      heading.textContent = 'Static creatives';
+      heading.className = 'block-heading creative-group-heading ' + g.cls;
+      heading.textContent = g.label;
       content.appendChild(heading);
-      const grid = document.createElement('div');
-      grid.className = 'asset-grid';
-      folderData.images.forEach(img => {
-        const block = document.createElement('div');
-        block.className = 'asset-block';
-        const h4 = document.createElement('h4');
-        h4.textContent = img.name;
-        block.appendChild(h4);
-        const el = document.createElement('img');
-        el.src = IMAGE_FULL(img.id);
-        el.alt = img.name;
-        el.loading = 'lazy';
-        el.decoding = 'async';
-        block.appendChild(el);
-        block.appendChild(renderAssetFeedbackControls(img.name, primarySheetRef, assetFeedbackByFile[img.name]));
-        grid.appendChild(block);
-      });
-      content.appendChild(grid);
-    }
 
-    if (folderData.videos.length) {
-      const heading = document.createElement('h4');
-      heading.className = 'block-heading';
-      heading.textContent = 'Videos';
-      content.appendChild(heading);
-      const grid = document.createElement('div');
-      grid.className = 'asset-grid';
-      folderData.videos.forEach(v => {
-        const block = document.createElement('div');
-        block.className = 'asset-block';
-        const h4 = document.createElement('h4');
-        h4.textContent = v.name;
-        block.appendChild(h4);
-        const wrap = document.createElement('div');
-        wrap.className = 'video-wrap';
-        // Real aspect ratio from Drive's videoMediaMetadata when available,
-        // instead of assuming 16:9 — this video is actually portrait, and
-        // forcing landscape either stretched or letterboxed it.
-        if (v.width && v.height) {
-          wrap.style.paddingTop = (v.height / v.width * 100) + '%';
-        }
-        const iframe = document.createElement('iframe');
-        iframe.src = VIDEO_PREVIEW(v.id);
-        iframe.loading = 'lazy';
-        iframe.allow = 'autoplay';
-        iframe.title = v.name;
-        wrap.appendChild(iframe);
-        block.appendChild(wrap);
-        block.appendChild(renderAssetFeedbackControls(v.name, primarySheetRef, assetFeedbackByFile[v.name]));
-        grid.appendChild(block);
-      });
-      content.appendChild(grid);
-    }
+      if (imgs.length) {
+        const grid = document.createElement('div');
+        grid.className = 'asset-grid';
+        imgs.forEach(img => grid.appendChild(buildImageBlock(img, primarySheetRef, assetFeedbackByFile)));
+        content.appendChild(grid);
+      }
+      if (vids.length) {
+        const grid = document.createElement('div');
+        grid.className = 'asset-grid';
+        vids.forEach(v => grid.appendChild(buildVideoBlock(v, primarySheetRef, assetFeedbackByFile)));
+        content.appendChild(grid);
+      }
+    });
 
-    if (!sheetSections.length && !folderData.images.length && !folderData.videos.length) {
+    if (!sheetSections.length && !anyCreatives) {
       content.innerHTML = '<div class="status">This folder has no images, videos, or sheets yet.</div>';
     }
-
-    setupScrollHints();
   }
-
-  // A table that needs horizontal scrolling gives no visual signal that
-  // more columns exist off-screen — easy to miss, especially on mobile
-  // (Lionel's report: the card looked "complete" at 2 columns). Adds a
-  // fade on the scrollable edge plus an explicit hint line, both only when
-  // the table actually overflows its container, and the fade clears once
-  // scrolled to the end.
-  function setupScrollHints() {
-    document.querySelectorAll('.table-wrap').forEach(wrap => {
-      const table = wrap.querySelector('table');
-      if (!table) return;
-      const needsScroll = table.scrollWidth > wrap.clientWidth + 1;
-      wrap.classList.toggle('scrollable', needsScroll);
-      if (!needsScroll) return;
-
-      const prev = wrap.previousElementSibling;
-      if (!prev || !prev.classList.contains('scroll-hint')) {
-        const hint = document.createElement('div');
-        hint.className = 'scroll-hint';
-        hint.textContent = '← Scroll sideways to see the rest of the table →';
-        wrap.parentNode.insertBefore(hint, wrap);
-      }
-
-      function updateFadeState() {
-        const atEnd = wrap.scrollLeft + wrap.clientWidth >= wrap.scrollWidth - 1;
-        wrap.classList.toggle('at-end', atEnd);
-      }
-      updateFadeState();
-      wrap.addEventListener('scroll', updateFadeState, { passive: true });
-    });
-  }
-
-  window.addEventListener('resize', () => setupScrollHints());
 
   async function init() {
     let API_CLIENTS = [];
