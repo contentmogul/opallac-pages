@@ -76,7 +76,11 @@
   .ads-section.meta .google-group-card, .ads-section.meta .copy-card { border-left-color: var(--meta-accent); }
   .ads-section.google .google-group-card, .ads-section.google .copy-card { border-left-color: var(--google-accent); }
   .google-group-card h4, .copy-card h4 { margin: 0; font-size: 14px; color: #222; }
-  .google-group-meta, .copy-card-meta { margin-top: 4px; font-size: 12px; color: #8a8a8e; word-break: break-word; }
+  .copy-card-meta { margin-top: 4px; font-size: 12px; color: #8a8a8e; word-break: break-word; }
+  .google-group-meta { margin-top: 6px; display: flex; flex-direction: column; gap: 3px; }
+  .google-group-meta-row { font-size: 12px; word-break: break-word; }
+  .google-group-meta-label { color: #8a8a8e; font-weight: 600; margin-right: 5px; }
+  .google-group-meta-value { color: #333; }
   .google-group-card h5, .copy-card h5 {
     margin: 10px 0 4px; font-size: 11px; text-transform: uppercase; letter-spacing: 0.03em;
     color: #8a8a8e; font-weight: 700;
@@ -193,6 +197,7 @@
     .copy-card-body { color: #ddd; }
     .pill { background: #3a3a3c; color: #eee; }
     ul.line-list { color: #ddd; }
+    .google-group-meta-value { color: #ddd; }
     .creative-group-heading.creative-heading-none { color: #9a9a9e; }
   }
   @media (max-width: 720px) {
@@ -232,7 +237,7 @@
   const HEADLINE_PATTERN = /^headline \d+$/i;
   const LONG_HEADLINE_PATTERN = /^long headline \d+$/i;
   const DESCRIPTION_PATTERN = /^description \d+$/i;
-  const GOOGLE_META_FIELDS = ['Category', 'Final URL', 'Display Path 1', 'Display Path 2', 'Business Name', 'Call To Action', 'Search Themes'];
+  const GOOGLE_META_FIELDS = ['Category', 'Final URL', 'Display Path 1', 'Display Path 2', 'Business Name', 'Call To Action'];
 
   // The Google tab's own campaign-constant columns (added alongside Meta's
   // matching field names, same literal header strings) - an explicit
@@ -495,6 +500,27 @@
     container.appendChild(list);
   }
 
+  // Search Themes is one semicolon-joined string, not a set of headers like
+  // Headlines/Descriptions - split it into the same pill style instead of
+  // folding it into the meta rows (a dozen keywords in one line is its own
+  // kind of unreadable blob).
+  function appendSearchThemes(container, raw) {
+    const items = String(raw || '').split(';').map(s => s.trim()).filter(Boolean);
+    if (!items.length) return;
+    const h5 = document.createElement('h5');
+    h5.textContent = `Search themes (${items.length})`;
+    container.appendChild(h5);
+    const list = document.createElement('div');
+    list.className = 'pill-list';
+    items.forEach(text => {
+      const pill = document.createElement('span');
+      pill.className = 'pill';
+      pill.textContent = text;
+      list.appendChild(pill);
+    });
+    container.appendChild(list);
+  }
+
   function appendLineList(container, label, headers, values) {
     const items = headers.map(h => values[h]).filter(v => v != null && String(v).trim() !== '');
     if (!items.length) return;
@@ -638,17 +664,33 @@
       h4.textContent = values['Asset Group'] || '(untitled asset group)';
       card.appendChild(h4);
 
-      const metaBits = GOOGLE_META_FIELDS.map(h => values[h]).filter(v => v != null && String(v).trim() !== '');
-      if (metaBits.length) {
+      // One labelled row per field instead of a single joined string - a run-on
+      // "Category · URL · paths · business name · CTA" line reads as one
+      // undifferentiated blob, hard to pick a single value out of.
+      const metaFields = GOOGLE_META_FIELDS.filter(h => values[h] != null && String(values[h]).trim() !== '');
+      if (metaFields.length) {
         const meta = document.createElement('div');
         meta.className = 'google-group-meta';
-        meta.textContent = metaBits.join(' · ');
+        metaFields.forEach(h => {
+          const row = document.createElement('div');
+          row.className = 'google-group-meta-row';
+          const label = document.createElement('span');
+          label.className = 'google-group-meta-label';
+          label.textContent = h + ':';
+          const value = document.createElement('span');
+          value.className = 'google-group-meta-value';
+          value.textContent = values[h];
+          row.appendChild(label);
+          row.appendChild(value);
+          meta.appendChild(row);
+        });
         card.appendChild(meta);
       }
 
       appendPillList(card, 'Headlines', headlineHeaders, values);
       appendLineList(card, 'Long headlines', longHeadlineHeaders, values);
       appendLineList(card, 'Descriptions', descriptionHeaders, values);
+      appendSearchThemes(card, values['Search Themes']);
 
       appendRowControls(card, approvedHeader, feedbackHeader, sheetRef, row, values);
       wrap.appendChild(card);
