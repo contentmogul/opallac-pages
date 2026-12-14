@@ -52,7 +52,7 @@
   .ads-section { margin-bottom: 36px; }
   .ads-section > h3 {
     font-size: 13px; text-transform: uppercase; letter-spacing: 0.05em;
-    font-weight: 800; margin: 0 0 14px; padding: 7px 14px; border-radius: 999px;
+    font-weight: 800; margin: 0 0 18px; padding: 7px 14px; border-radius: 999px;
     display: inline-block;
   }
   .ads-section.meta > h3 { color: var(--meta-accent); background: var(--meta-tint); }
@@ -99,9 +99,14 @@
   }
 
   /* Campaign-level info, shown once per section above that section's cards -
-     Meta's own campaign-constant fields, or Google's (GOOGLE_CAMPAIGN_INFO_HEADERS). */
-  .field-grid { display: grid; grid-template-columns: 180px 1fr; border: 1px solid #e2e2e6; border-left: 3px solid var(--meta-accent); border-radius: 10px; overflow: hidden; background: #fff; }
-  .ads-section.google .field-grid { border-left-color: var(--google-accent); }
+     Meta's own campaign-constant fields, or Google's (GOOGLE_CAMPAIGN_INFO_HEADERS).
+     Given its own tinted background (not plain white, matching the section's
+     colour) so it reads as a distinct block from the copy/asset-group cards
+     below it instead of fusing into one undifferentiated white mass - most
+     noticeable when several fields are still unset and the grid is mostly
+     placeholder text. */
+  .field-grid { display: grid; grid-template-columns: 180px 1fr; border: 1px solid #e2e2e6; border-left: 3px solid var(--meta-accent); border-radius: 10px; overflow: hidden; background: var(--meta-tint); }
+  .ads-section.google .field-grid { border-left-color: var(--google-accent); background: var(--google-tint); }
   .field-grid .field-label, .field-grid .field-value {
     padding: 9px 14px; border-top: 1px solid #eee; font-size: 13px;
   }
@@ -111,7 +116,7 @@
     letter-spacing: 0.02em;
   }
   .field-value { color: #222; white-space: pre-line; word-break: break-word; }
-  .field-value:empty::before { content: "—"; color: #ccc; }
+  .field-value:empty::before { content: "-"; color: #999; }
 
   .save-indicator {
     display: inline-block; font-size: 12px; font-weight: 600; color: #8a8a8e;
@@ -176,7 +181,9 @@
     nav li a:hover { background: #3a3a3c; }
     nav li a.active { background: #1e3a5f; }
     h2.campaign-title { color: #eee; }
-    .field-grid, .asset-block, .google-group-card, .copy-card { background: #2c2c2e; border-color: #3a3a3c; }
+    .asset-block, .google-group-card, .copy-card { background: #2c2c2e; border-color: #3a3a3c; }
+    .field-grid { background: var(--meta-tint); border-color: #3a3a3c; }
+    .ads-section.google .field-grid { background: var(--google-tint); }
     .asset-block h4 { background: #262628; }
     .field-grid .field-label, .field-grid .field-value, .asset-feedback, .google-group-controls { border-color: #3a3a3c; }
     .field-label, .asset-feedback .field-label { color: #bbb; }
@@ -315,7 +322,7 @@
   }
 
   // A debounced save that hasn't fired yet is lost if the page closes,
-  // reloads, or navigates away first — that happened once already (a typed
+  // reloads, or navigates away first - that happened once already (a typed
   // comment that never reached the Sheet). Every attachAutoSave field
   // registers a flush function here, and pagehide/visibilitychange flush
   // anything still pending via sendBeacon, which (unlike fetch) is not
@@ -330,7 +337,7 @@
   });
 
   // Wires a checkbox or textarea to auto-save. `buildPayload(value)` returns
-  // the exact POST body for the current value — used both for the normal
+  // the exact POST body for the current value - used both for the normal
   // fetch-based save (checkboxes immediately, text fields debounced + on
   // blur) and for the emergency sendBeacon flush on unload.
   function attachAutoSave(el, statusEl, buildPayload) {
@@ -365,7 +372,7 @@
         const blob = new Blob([JSON.stringify(buildPayload(currentValue()))], { type: 'text/plain' });
         navigator.sendBeacon(API_ENDPOINT, blob);
       } catch (err) {
-        // Best-effort only — nothing more we can do once the page is closing.
+        // Best-effort only, nothing more we can do once the page is closing.
       }
     }
     pendingFlushers.add(flushNow);
@@ -662,7 +669,7 @@
     const grid = document.createElement('div');
     grid.className = 'field-grid';
     infoHeaders.forEach(h => {
-      // Campaign-level fields are expected constant across rows — show the
+      // Campaign-level fields are expected constant across rows - show the
       // first non-blank value found for this header, across all rows.
       const value = rows.map(r => r.values[h]).find(v => v != null && String(v).trim() !== '') || '';
       const label = document.createElement('div');
@@ -774,7 +781,7 @@
     const wrap = document.createElement('div');
     wrap.className = 'video-wrap';
     // Real aspect ratio from Drive's videoMediaMetadata when available,
-    // instead of assuming 16:9 — this video is actually portrait, and
+    // instead of assuming 16:9 - this video is actually portrait, and
     // forcing landscape either stretched or letterboxed it.
     if (v.width && v.height) {
       wrap.style.paddingTop = (v.height / v.width * 100) + '%';
@@ -836,7 +843,7 @@
           section.appendChild(groups);
         }
       } else {
-        // Campaign details first (Lionel's request) — the copy cards repeat
+        // Campaign details first (Lionel's request) - the copy cards repeat
         // per variant, so leading with the once-only overview reads better.
         const campaignInfo = renderCampaignInfo(headers, rows);
         if (campaignInfo) {
@@ -922,7 +929,7 @@
       try {
         const res = await fetch(apiUrl({ action: 'registry', sheetId: c.registrySheetId }));
         const data = await res.json();
-        return data.ok ? data.rows.map(r => ({ label: `${c.client} — ${r.label}`, folderId: r.folderId })) : [];
+        return data.ok ? data.rows.map(r => ({ label: `${c.client}, ${r.label}`, folderId: r.folderId })) : [];
       } catch (err) {
         return []; // Skip a client whose registry can't be read rather than failing the whole page.
       }
