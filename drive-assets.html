@@ -58,6 +58,32 @@
   .ads-section.meta > h3 { color: var(--meta-accent); background: var(--meta-tint); }
   .ads-section.google > h3 { color: var(--google-accent); background: var(--google-tint); }
 
+  /* Organic Posts section - reuses the ads-section shell/colours (Meta's
+     blue, since these are Facebook/Instagram posts) rather than a third
+     accent colour, consistent with the creative-group headings' "both/meta"
+     blue-reuse decision above. Embeds grid 2-per-row like everything else;
+     each embed is a real Facebook Page Plugin iframe, not a Drive link. */
+  .organic-section > h3 { color: var(--meta-accent); background: var(--meta-tint); }
+  .organic-grid {
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px; align-items: start;
+  }
+  @media (max-width: 900px) {
+    .organic-grid { grid-template-columns: 1fr; }
+  }
+  .organic-card {
+    background: #fff; border: 1px solid #e2e2e6; border-left: 3px solid var(--meta-accent);
+    border-radius: 10px; padding: 12px 16px;
+  }
+  .organic-card h4 { margin: 0 0 8px; font-size: 14px; color: #222; }
+  .fb-embed-wrap { max-width: 500px; }
+  .fb-embed-wrap iframe { width: 100%; border: none; overflow: hidden; }
+  .organic-card .status.error { padding: 8px 0; font-size: 13px; }
+  @media (prefers-color-scheme: dark) {
+    .organic-card { background: #2c2c2e; border-color: #3a3a3c; }
+    .organic-card h4 { color: #eee; }
+  }
+
   /* Shared card shell for one copy variant (Meta: one hook/body/headline
      row; Google: one PMax asset group), 2-per-row via real CSS Grid so two
      cards in the same row always start at the same top edge regardless of
@@ -262,6 +288,16 @@
     { key: 'Google', fallbackToDefaultTab: false },
   ];
 
+  // Organic Posts: a campaign sheet's tab literally named this holds
+  // {Label, Facebook Post URL, Approved, Feedback} rows - each row renders
+  // as a real embedded Facebook post (the Page Plugin iframe), not a Drive
+  // thumbnail/link, since the content lives on Facebook, not in Drive. No
+  // fallback-to-default-tab (same reasoning as Google: most campaigns don't
+  // have one yet, and that's not an error, just nothing to show).
+  const ORGANIC_TAB_NAME = 'Organic Posts';
+  const FACEBOOK_URL_HEADER_PATTERN = /facebook.*url/i;
+  const LABEL_HEADER_PATTERN = /^label$/i;
+
   // Creative groups, by saved Channels applicability - in display order.
   // "both" and "meta" both read as blue (Lionel's explicit call: reuse
   // Meta's blue for "both" rather than inventing a third colour).
@@ -433,6 +469,22 @@
     }
   }
 
+  // Fetches the Organic Posts tab, if this campaign's sheet has one. No
+  // fallback-to-default-tab (same as Google) - most campaigns don't have
+  // this tab, and that's not an error, just nothing to show.
+  async function fetchOrganicSection(sheet, folderId) {
+    const sheetRef = { id: sheet.id, folderId, name: ORGANIC_TAB_NAME };
+    try {
+      const res = await fetch(apiUrl({ action: 'sheet', sheetId: sheet.id, sheetName: ORGANIC_TAB_NAME, folderId }));
+      const data = await res.json();
+      if (data.ok && data.headers.length) return { sheet, sheetRef, sheetData: data };
+      if (/not found/i.test(data.error || '')) return null; // no Organic Posts tab yet - not an error
+      return { sheet, sheetRef, error: data.error || 'Unknown error reading the sheet.' };
+    } catch (err) {
+      return { sheet, sheetRef, error: err.message };
+    }
+  }
+
   async function loadCampaign(campaign, pushState) {
     titleEl.textContent = campaign.label;
     content.innerHTML = '<div class="status">Loading…</div>';
@@ -473,14 +525,18 @@
           .then(data => (data.ok ? data.byFile || {} : {}))
           .catch(() => ({}))
       : Promise.resolve({});
+    const organicPromise = folderData.sheets[0]
+      ? fetchOrganicSection(folderData.sheets[0], campaign.folderId)
+      : Promise.resolve(null);
 
-    const [sectionResults, assetFeedbackByFile] = await Promise.all([
+    const [sectionResults, assetFeedbackByFile, organicSection] = await Promise.all([
       Promise.all(sectionPromises),
       assetFeedbackPromise,
+      organicPromise,
     ]);
     const sheetSections = sectionResults.filter(Boolean);
 
-    renderCampaign(folderData, sheetSections, { id: primarySheetId, folderId: campaign.folderId }, assetFeedbackByFile);
+    renderCampaign(folderData, sheetSections, { id: primarySheetId, folderId: campaign.folderId }, assetFeedbackByFile, organicSection);
   }
 
   function appendPillList(container, label, headers, values) {
@@ -699,6 +755,64 @@
     return wrap;
   }
 
+  // One card per Organic Posts row, each embedding the real Facebook post
+  // via the Page Plugin iframe (no Facebook SDK/app ID needed for a public
+  // post) instead of linking out to Drive or Facebook - this is for content
+  // that was never in Drive to begin with. A row with no recognizable
+  // Facebook URL still gets a card with its label and an error note, rather
+  // than silently vanishing.
+  function renderOrganicPosts(headers, rows, sheetRef) {
+    const urlHeader = headers.find(h => FACEBOOK_URL_HEADER_PATTERN.test(h));
+    if (!urlHeader) return null; // not an Organic Posts-shaped tab
+    const labelHeader = headers.find(h => LABEL_HEADER_PATTERN.test(h));
+    const approvedHeader = headers.find(h => APPROVED_PATTERN.test(h));
+    const feedbackHeader = headers.find(h => FEEDBACK_PATTERN.test(h));
+
+    const wrap = document.createElement('div');
+    wrap.className = 'organic-grid';
+
+    rows.forEach(({ row, values }) => {
+      const url = String(values[urlHeader] || '').trim();
+      if (!url) return; // blank padding row
+
+      const card = document.createElement('div');
+      card.className = 'organic-card';
+
+      const h4 = document.createElement('h4');
+      h4.textContent = (labelHeader && values[labelHeader]) || '(untitled post)';
+      card.appendChild(h4);
+
+      let isValidUrl = true;
+      try { new URL(url); } catch (err) { isValidUrl = false; }
+
+      if (isValidUrl) {
+        const embedWrap = document.createElement('div');
+        embedWrap.className = 'fb-embed-wrap';
+        const iframe = document.createElement('iframe');
+        iframe.src = 'https://www.facebook.com/plugins/post.php?href=' + encodeURIComponent(url) + '&show_text=true&width=500';
+        iframe.height = '700';
+        iframe.scrolling = 'no';
+        iframe.frameBorder = '0';
+        iframe.loading = 'lazy';
+        iframe.allow = 'autoplay; clipboard-write; encrypted-media; picture-in-picture; web-share';
+        iframe.allowFullscreen = true;
+        iframe.title = (labelHeader && values[labelHeader]) || 'Facebook post';
+        embedWrap.appendChild(iframe);
+        card.appendChild(embedWrap);
+      } else {
+        const div = document.createElement('div');
+        div.className = 'status error';
+        div.textContent = 'Not a valid URL: ' + url;
+        card.appendChild(div);
+      }
+
+      appendRowControls(card, approvedHeader, feedbackHeader, sheetRef, row, values);
+      wrap.appendChild(card);
+    });
+
+    return wrap.children.length ? wrap : null;
+  }
+
   function renderCampaignInfo(headers, rows, allowlist) {
     const infoHeaders = allowlist
       ? headers.filter(h => allowlist.includes(h))
@@ -839,7 +953,7 @@
     return block;
   }
 
-  function renderCampaign(folderData, sheetSections, primarySheetRef, assetFeedbackByFile) {
+  function renderCampaign(folderData, sheetSections, primarySheetRef, assetFeedbackByFile, organicSection) {
     content.innerHTML = '';
 
     // Meta Ads section, then Google Ads section, each full width, each
@@ -909,6 +1023,30 @@
 
       content.appendChild(section);
     });
+
+    // Organic Posts - real embedded Facebook posts, shown after the paid
+    // ads sections and before the Drive creatives grid, since this content
+    // was never a Drive file to begin with.
+    if (organicSection) {
+      const section = document.createElement('section');
+      section.className = 'ads-section organic-section meta';
+      const h3 = document.createElement('h3');
+      h3.textContent = 'Organic Posts';
+      section.appendChild(h3);
+
+      if (organicSection.error) {
+        const div = document.createElement('div');
+        div.className = 'status error';
+        div.textContent = organicSection.error;
+        section.appendChild(div);
+      } else {
+        const { headers, rows } = organicSection.sheetData;
+        const posts = renderOrganicPosts(headers, rows, organicSection.sheetRef);
+        if (posts) section.appendChild(posts);
+      }
+
+      content.appendChild(section);
+    }
 
     // Creatives grouped by saved Channels applicability (both / Meta-only /
     // Google-only / not yet classified) - images before videos within each
