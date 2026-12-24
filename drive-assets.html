@@ -76,12 +76,19 @@
     border-radius: 10px; padding: 12px 16px;
   }
   .organic-card h4 { margin: 0 0 8px; font-size: 14px; color: #222; }
+  .fb-open-link {
+    display: inline-block; margin-bottom: 10px; font-size: 13px; font-weight: 600;
+    color: var(--meta-accent); text-decoration: none;
+  }
+  .fb-open-link:hover { text-decoration: underline; }
   .fb-embed-wrap { max-width: 500px; }
   .fb-embed-wrap iframe { width: 100%; border: none; overflow: hidden; }
+  .fb-embed-note { margin: 8px 0 0; font-size: 12px; font-style: italic; color: #777; max-width: 500px; }
   .organic-card .status.error { padding: 8px 0; font-size: 13px; }
   @media (prefers-color-scheme: dark) {
     .organic-card { background: #2c2c2e; border-color: #3a3a3c; }
     .organic-card h4 { color: #eee; }
+    .fb-embed-note { color: #999; }
   }
 
   /* Shared card shell for one copy variant (Meta: one hook/body/headline
@@ -786,6 +793,20 @@
       try { new URL(url); } catch (err) { isValidUrl = false; }
 
       if (isValidUrl) {
+        // The link is the reliable part - Facebook's Page Plugin iframe
+        // below is best-effort only. Meta increasingly blocks unauthenticated
+        // third-party playback of video posts (its own player reports
+        // "Video Unavailable" even for genuinely public posts), so the link
+        // has to work on its own rather than being a fallback for when the
+        // preview fails silently.
+        const openLink = document.createElement('a');
+        openLink.className = 'fb-open-link';
+        openLink.href = url;
+        openLink.target = '_blank';
+        openLink.rel = 'noopener noreferrer';
+        openLink.textContent = 'View post on Facebook ↗';
+        card.appendChild(openLink);
+
         const embedWrap = document.createElement('div');
         embedWrap.className = 'fb-embed-wrap';
         const iframe = document.createElement('iframe');
@@ -799,6 +820,11 @@
         iframe.title = (labelHeader && values[labelHeader]) || 'Facebook post';
         embedWrap.appendChild(iframe);
         card.appendChild(embedWrap);
+
+        const note = document.createElement('p');
+        note.className = 'fb-embed-note';
+        note.textContent = 'Preview above may show "Video Unavailable" for some posts - that\'s Facebook blocking unauthenticated playback, not a broken link. Use "View post on Facebook" above to see it.';
+        card.appendChild(note);
       } else {
         const div = document.createElement('div');
         div.className = 'status error';
